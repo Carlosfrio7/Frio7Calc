@@ -1,0 +1,24 @@
+{
+  "name": "besa-y-baja",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Operación Besa y Baja · Colegio Heidelberg (Remotion)",
+  "scripts": {
+    "studio": "remotion studio",
+    "render:h": "remotion render src/index.ts Horizontal out/Operacion_Besa_y_Baja_horizontal.mp4",
+    "render:v": "remotion render src/index.ts Vertical out/Operacion_Besa_y_Baja_vertical.mp4",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/poppins": "5.3.1",
+    "@remotion/cli": "4.0.548",
+    "@remotion/media": "4.0.548",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "typescript": "7.0.2"
+  }
+}
