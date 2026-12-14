@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cargas térmicas - Frio7</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/jpeg" href="logotipo.jpg">
+<link rel="apple-touch-icon" href="logotipo.jpg">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:linear-gradient(135deg,#FF8C00 0%,#f5f5f5 100%);min-height:100vh;padding:10px;color:#333}
+.container{max-width:1100px;margin:0 auto;background:#fff;border-radius:15px;box-shadow:0 10px 30px rgba(0,0,0,.1);overflow:hidden}
+.header{background:linear-gradient(135deg,#666 0%,#4a4a4a 100%);color:#fff;padding:18px;text-align:center}
+.header h1{font-size:1.4em}.header p{opacity:.8;font-size:.85em;margin-top:4px}
+.header a{color:#FFB84D;font-size:.8em;text-decoration:none}
+.body{padding:14px}
+h2{font-size:1.05em;margin:16px 0 8px;color:#4a4a4a;border-left:4px solid #FF8C00;padding-left:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+label{display:block;font-size:.75em;color:#666;margin-bottom:2px}
+input,select{width:100%;padding:8px;border:1px solid #ccc;border-radius:6px;font-size:.95em;background:#fff}
+input:focus,select:focus{outline:2px solid #FF8C00;border-color:#FF8C00}
+button{background:#FF8C00;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:.9em;cursor:pointer;font-weight:600}
+button.sec{background:#666}button.del{background:#c0392b;padding:6px 10px}
+button:active{opacity:.8}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.tab{background:#eee;color:#333;padding:8px 12px;border-radius:8px;cursor:pointer;font-size:.85em}
+.tab.on{background:#FF8C00;color:#fff;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:.85em}
+th,td{padding:6px;border-bottom:1px solid #eee;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{background:#f5f5f5;color:#555}
+tr.tot td{font-weight:700;background:#fff3e0}
+.items td input,.items td select{padding:5px;font-size:.9em}
+.scroll{overflow-x:auto}
+.big{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.kpi{flex:1;min-width:140px;background:#fff3e0;border-radius:10px;padding:10px;text-align:center}
+.kpi b{display:block;font-size:1.4em;color:#e67e00}.kpi span{font-size:.75em;color:#666}
+.note{font-size:.75em;color:#888;margin-top:12px;line-height:1.4}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+@media print{body{background:#fff;padding:0}.noprint{display:none!important}.container{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="container">
+ <div class="header">
+  <h1>Cálculo de cargas térmicas</h1>
+  <p>Refrigeración y calefacción por local · Frio7</p>
+  <a href="index.html" class="noprint">← Volver al menú</a>
+ </div>
+ <div class="body">
+  <div class="row noprint">
+   <input id="pname" placeholder="Nombre del proyecto" style="max-width:300px">
+   <button class="sec" onclick="exportJSON()">Guardar archivo</button>
+   <button class="sec" onclick="document.getElementById('imp').click()">Abrir archivo</button>
+   <input type="file" id="imp" accept=".json" style="display:none" onchange="importJSON(this)">
+   <button class="sec" onclick="window.print()">Imprimir / PDF</button>
+   <button class="del" onclick="resetAll()">Nuevo</button>
+  </div>
+
+  <h2>Condiciones de proyecto</h2>
+  <div class="row noprint"><select id="preset" onchange="applyPreset()" style="max-width:320px"></select></div>
+  <div class="grid" id="climate"></div>
+
+  <h2>Resumen del proyecto</h2>
+  <div class="big" id="kpis"></div>
+  <div class="scroll"><table id="summary"></table></div>
+
+  <h2>Locales</h2>
+  <div class="tabs noprint" id="tabs"></div>
+  <div id="editor"></div>
+  <p class="note">Método simplificado de cargas (transmisión con incremento por radiación, ganancia solar por vidrio, personas, iluminación, equipos, ventilación e infiltración con carga sensible y latente, y factor de seguridad). Los valores por defecto son orientativos y editables: verifícalos con la normativa vigente (CTE DB-HE, RITE) antes de dimensionar equipos.</p>
+ </div>
+</div>
+
+<script>
+// ---------- Datos ----------
+const ORI=['N','NE','E','SE','S','SO','O','NO','Horizontal'];
+// Incremento equivalente de temperatura por radiación en opacos (K), claro/medio/oscuro
+const DT_RAD={N:[1,2,3],NE:[3,5,7],E:[4,7,10],SE:[3,6,9],S:[2,4,6],SO:[4,7,10],O:[5,8,12],NO:[3,5,8],Horizontal:[8,14,20]};
+// Ganancia solar de pico por vidrio (W/m2) con vidrio sencillo y sin protección
+const SOL={N:90,NE:400,E:540,SE:430,S:260,SO:430,O:540,NO:400,Horizontal:800};
+// Suplemento por orientación en calefacción (%)
+const SUPL={N:5,NE:5,E:2.5,SE:0,S:-5,SO:0,O:2.5,NO:5,Horizontal:0};
+const ACT={ // W sensible, W latente por persona
+ 'Sentado, reposo':[60,40],'Empleado de oficina':[67,64.5],'Trabajo ligero':[75,75],
+ 'Trabajo moderado':[90,120],'Restaurante / comida':[80,80],'Baile / gimnasio':[110,200],'Trabajo pesado':[140,190]};
+const TIPOS={muro:'Muro',cubierta:'Cubierta',suelo:'Suelo',medianera:'Medianera',puerta:'Puerta',ventana:'Ventana'};
+const GLASS_FS={'Sencillo 3 mm':1,'Doble 6 mm':0.85,'Doble bajo emisivo':0.6,'Con protección solar exterior':0.3,'Con persiana interior':0.6};
+const PRESETS={
+ 'Personalizado':null,
+ 'Santa Cruz de Tenerife (orientativo)':{tEV:32,hEV:55,tIV:25,hIV:50,tEI:12,tII:21},
+ 'Las Palmas de G.C. (orientativo)':{tEV:31,hEV:60,tIV:25,hIV:50,tEI:13,tII:21},
+ 'Madrid (orientativo)':{tEV:35,hEV:35,tIV:25,hIV:50,tEI:-3,tII:21},
+ 'Barcelona (orientativo)':{tEV:31,hEV:60,tIV:25,hIV:50,tEI:2,tII:21},
+ 'Sevilla (orientativo)':{tEV:38,hEV:35,tIV:25,hIV:50,tEI:2,tII:21}
+};
+const CLIM_FIELDS=[['tEV','T. seca ext. verano (°C)'],['hEV','HR ext. verano (%)'],['tIV','T. seca int. verano (°C)'],['hIV','HR int. verano (%)'],['tEI','T. ext. invierno (°C)'],['tII','T. int. invierno (°C)'],['seg','Factor seguridad (%)'],['alt','Altitud (m)']];
+
+// ---------- Cálculo (puro) ----------
+function pws(t){return 610.94*Math.exp(17.625*t/(t+243.04));}
+function wRatio(t,hr,alt){const P=101325*Math.pow(1-2.25577e-5*(alt||0),5.2559);const pw=hr/100*pws(t);return 622*pw/(P-pw);} // g/kg
+function calcLocal(L,C){
+ const dTv=C.tEV-C.tIV, dTi=C.tII-C.tEI, A=L.area||0, seg=1+(C.seg||0)/100;
+ let trans=0,solar=0,vidr=0,calef=0;
+ (L.items||[]).forEach(it=>{
+  const a=+it.area||0,U=+it.U||0,o=it.ori||'N';
+  calef+=U*a*dTi*(1+(SUPL[o]||0)/100);
+  if(it.tipo==='ventana'){
+   vidr+=U*a*dTv;
+   solar+=a*(SOL[o]||0)*(GLASS_FS[it.vidrio]??1)*(+it.fs||1);
+  }else if(it.tipo==='suelo'||it.tipo==='medianera'){
+   trans+=U*a*dTv*(it.tipo==='medianera'?0.5:0.6);
+  }else{
+   const c=+it.color||1; // 0 claro,1 medio,2 oscuro
+   trans+=U*a*(dTv+(DT_RAD[o]||DT_RAD.N)[c]*(it.tipo==='cubierta'?1:0.6));
+  }
+ });
+ const act=ACT[L.act]||ACT['Empleado de oficina'];
+ const people=(+L.pers||0)*act[0], peopleL=(+L.pers||0)*act[1];
+ const light=(+L.lightW||0)*A*(+L.lightF||1);
+ const equipS=+L.eqS||0, equipL=+L.eqL||0;
+ const wE=wRatio(C.tEV,C.hEV,C.alt), wI=wRatio(C.tIV,C.hIV,C.alt);
+ const qv=+L.vent||0, qi=(+L.renov||0)*A*(+L.h||2.7);
+ const ventS=0.34*qv*dTv, ventL=0.83*qv*(wE-wI);
+ const infS=0.34*qi*dTv, infL=0.83*qi*(wE-wI);
+ const sensBase=trans+vidr+solar+people+light+equipS+infS;
+ const latBase=peopleL+equipL+infL;
+ const sens=sensBase*seg+ventS, lat=(latBase)*seg+ventL;
+ const ventC=0.34*qv*dTi, infC=0.34*qi*dTi;
+ const cal=(calef+ventC+infC)*(1+(+L.interm||0)/100);
+ return {trans,vidr,solar,people,peopleL,light,equipS,equipL,infS,infL,ventS,ventL,
+  sens,lat:Math.max(lat,0),total:sens+Math.max(lat,0),cal,calParts:{envolvente:calef,vent:ventC,inf:infC}};
+}
+
+// ---------- Estado ----------
+const KEY='frio7_cargas_v1';
+function newLocal(n){return{id:Date.now()+Math.random(),name:n||'Local',area:20,h:2.7,pers:2,act:'Empleado de oficina',lightW:10,lightF:0.8,eqS:0,eqL:0,vent:0,renov:0.5,interm:10,items:[]};}
+let S=load()||{name:'',clim:{...PRESETS['Santa Cruz de Tenerife (orientativo)'],seg:5,alt:0,preset:'Santa Cruz de Tenerife (orientativo)'},locales:[newLocal('Local 1')],sel:0};
+function load(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
+function save(){localStorage.setItem(KEY,JSON.stringify(S))}
+const $=id=>document.getElementById(id);
+const f0=n=>Math.round(n).toLocaleString('es-ES'),f1=n=>(Math.round(n*10)/10).toLocaleString('es-ES');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---------- UI ----------
+function renderClimate(){
+ $('preset').innerHTML=Object.keys(PRESETS).map(k=>`<option ${k===S.clim.preset?'selected':''}>${k}</option>`).join('');
+ $('climate').innerHTML=CLIM_FIELDS.map(([k,l])=>`<div><label>${l}</label><input type="number" step="any" value="${S.clim[k]??0}" oninput="S.clim.${k}=+this.value;S.clim.preset='Personalizado';upd()"></div>`).join('');
+}
+function applyPreset(){const p=PRESETS[$('preset').value];S.clim.preset=$('preset').value;if(p)Object.assign(S.clim,p);renderClimate();upd();}
+function renderTabs(){
+ $('tabs').innerHTML=S.locales.map((l,i)=>`<div class="tab ${i===S.sel?'on':''}" onclick="S.sel=${i};renderAll()">${esc(l.name)}</div>`).join('')+`<button onclick="addLocal()">+ Local</button>`;
+}
+function fld(k,l,type='number',extra=''){const L=S.locales[S.sel];return `<div><label>${l}</label><input type="${type}" step="any" ${extra} value="${esc(L[k])}" oninput="setL('${k}',this.value,${type==='number'})"></div>`;}
+function renderEditor(){
+ const L=S.locales[S.sel]; if(!L){$('editor').innerHTML='';return;}
+ const opts=(o,v)=>o.map(x=>`<option ${x===v?'selected':''}>${x}</option>`).join('');
+ $('editor').innerHTML=`
+ <div class="grid">${fld('name','Nombre','text')}${fld('area','Superficie (m²)')}${fld('h','Altura (m)')}${fld('pers','Nº personas')}
+  <div><label>Actividad</label><select onchange="setL('act',this.value)">${opts(Object.keys(ACT),L.act)}</select></div>
+  ${fld('lightW','Iluminación (W/m²)')}${fld('lightF','Factor simult. ilum.')}${fld('eqS','Equipos sensible (W)')}${fld('eqL','Equipos latente (W)')}
+  ${fld('vent','Ventilación (m³/h)')}${fld('renov','Infiltración (ren/h)')}${fld('interm','Suplemento calef. (%)')}</div>
+ <h2>Cerramientos y huecos</h2>
+ <div class="scroll"><table class="items"><tr><th>Tipo</th><th>Orient.</th><th>Área m²</th><th>U W/m²K</th><th>Color/Vidrio</th><th>Fs</th><th></th></tr>
+ ${L.items.map((it,i)=>`<tr>
+  <td><select onchange="setI(${i},'tipo',this.value,1)">${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}" ${k===it.tipo?'selected':''}>${v}</option>`).join('')}</select></td>
+  <td><select onchange="setI(${i},'ori',this.value)">${opts(ORI,it.ori)}</select></td>
+  <td><input type="number" step="any" value="${it.area}" oninput="setI(${i},'area',+this.value)"></td>
+  <td><input type="number" step="any" value="${it.U}" oninput="setI(${i},'U',+this.value)"></td>
+  <td>${it.tipo==='ventana'?`<select onchange="setI(${i},'vidrio',this.value)">${opts(Object.keys(GLASS_FS),it.vidrio)}</select>`:`<select onchange="setI(${i},'color',+this.value)"><option value="0" ${it.color==0?'selected':''}>Claro</option><option value="1" ${it.color==1?'selected':''}>Medio</option><option value="2" ${it.color==2?'selected':''}>Oscuro</option></select>`}</td>
+  <td>${it.tipo==='ventana'?`<input type="number" step="0.05" value="${it.fs}" oninput="setI(${i},'fs',+this.value)">`:''}</td>
+  <td><button class="del" onclick="delItem(${i})">✕</button></td></tr>`).join('')}</table></div>
+ <div class="row noprint"><button onclick="addItem('muro')">+ Muro</button><button onclick="addItem('ventana')">+ Ventana</button><button onclick="addItem('cubierta')">+ Cubierta</button><button onclick="addItem('suelo')">+ Suelo</button><button class="sec" onclick="dupLocal()">Duplicar local</button><button class="del" onclick="delLocal()">Eliminar local</button></div>
+ <div id="detail"></div>`;
+}
+function renderResults(){
+ const rs=S.locales.map(l=>({l,r:calcLocal(l,S.clim)}));
+ const T=rs.reduce((a,{r})=>({s:a.s+r.sens,la:a.la+r.lat,t:a.t+r.total,c:a.c+r.cal}),{s:0,la:0,t:0,c:0});
+ $('kpis').innerHTML=`<div class="kpi"><b>${f1(T.t/1000)} kW</b><span>Refrigeración total (${f0(T.t*0.86)} frig/h)</span></div>
+  <div class="kpi"><b>${f1(T.s/1000)} kW</b><span>Sensible</span></div><div class="kpi"><b>${f1(T.la/1000)} kW</b><span>Latente</span></div>
+  <div class="kpi"><b>${f1(T.c/1000)} kW</b><span>Calefacción (${f0(T.c*0.86)} kcal/h)</span></div>`;
+ $('summary').innerHTML=`<tr><th>Local</th><th>m²</th><th>Sensible W</th><th>Latente W</th><th>Total W</th><th>W/m²</th><th>Calef. W</th></tr>`+
+  rs.map(({l,r})=>`<tr><td>${esc(l.name)}</td><td>${f1(l.area)}</td><td>${f0(r.sens)}</td><td>${f0(r.lat)}</td><td>${f0(r.total)}</td><td>${l.area?f0(r.total/l.area):'-'}</td><td>${f0(r.cal)}</td></tr>`).join('')+
+  `<tr class="tot"><td>TOTAL</td><td>${f1(S.locales.reduce((a,l)=>a+(+l.area||0),0))}</td><td>${f0(T.s)}</td><td>${f0(T.la)}</td><td>${f0(T.t)}</td><td></td><td>${f0(T.c)}</td></tr>`;
+ const cur=rs[S.sel]; if(cur&&$('detail')){const r=cur.r;
+  $('detail').innerHTML=`<h2>Desglose · ${esc(cur.l.name)}</h2><div class="scroll"><table><tr><th>Concepto</th><th>Refrigeración W</th></tr>
+  ${[['Transmisión opacos',r.trans],['Transmisión vidrios',r.vidr],['Radiación solar vidrios',r.solar],['Personas (sensible)',r.people],['Personas (latente)',r.peopleL],['Iluminación',r.light],['Equipos (sens.+lat.)',r.equipS+r.equipL],['Infiltración (sens.+lat.)',r.infS+r.infL],['Ventilación sensible',r.ventS],['Ventilación latente',r.ventL]].map(([n,v])=>`<tr><td>${n}</td><td>${f0(v)}</td></tr>`).join('')}
+  <tr class="tot"><td>Total (con seguridad ${S.clim.seg}% en cargas del local)</td><td>${f0(r.total)}</td></tr></table></div>
+  <div class="scroll"><table><tr><th>Calefacción</th><th>W</th></tr><tr><td>Envolvente</td><td>${f0(r.calParts.envolvente)}</td></tr><tr><td>Ventilación</td><td>${f0(r.calParts.vent)}</td></tr><tr><td>Infiltración</td><td>${f0(r.calParts.inf)}</td></tr><tr class="tot"><td>Total con suplemento ${cur.l.interm}%</td><td>${f0(r.cal)}</td></tr></table></div>`;}
+}
+function renderAll(){$('pname').value=S.name||'';renderClimate();renderTabs();renderEditor();renderResults();save();}
+function upd(){renderResults();save();}
+function setL(k,v,num){const L=S.locales[S.sel];L[k]=(num||['area','h','pers','lightW','lightF','eqS','eqL','vent','renov','interm'].includes(k))?+v:v;if(k==='name')renderTabs();upd();}
+function setI(i,k,v,re){const it=S.locales[S.sel].items[i];it[k]=v;if(re){if(k==='tipo'&&v==='ventana'){it.U=it.U||2.7;it.vidrio=it.vidrio||'Sencillo 3 mm';it.fs=it.fs||1}renderEditor();}upd();}
+function addItem(t){const L=S.locales[S.sel];L.items.push(t==='ventana'?{tipo:t,ori:'S',area:1.5,U:2.7,vidrio:'Doble 6 mm',fs:1}:{tipo:t,ori:t==='suelo'?'Horizontal':t==='cubierta'?'Horizontal':'S',area:10,U:t==='cubierta'?0.5:0.8,color:1});renderEditor();upd();}
+function delItem(i){S.locales[S.sel].items.splice(i,1);renderEditor();upd();}
+function addLocal(){S.locales.push(newLocal('Local '+(S.locales.length+1)));S.sel=S.locales.length-1;renderAll();}
+function dupLocal(){const c=JSON.parse(JSON.stringify(S.locales[S.sel]));c.id=Date.now();c.name+=' (copia)';S.locales.push(c);S.sel=S.locales.length-1;renderAll();}
+function delLocal(){if(S.locales.length<2||!confirm('¿Eliminar este local?'))return;S.locales.splice(S.sel,1);S.sel=0;renderAll();}
+function resetAll(){if(!confirm('¿Empezar un proyecto nuevo? Se perderán los datos no guardados.'))return;localStorage.removeItem(KEY);location.reload();}
+function exportJSON(){const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(S.name||'proyecto-cargas')+'.json';a.click();}
+function importJSON(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{S=JSON.parse(r.result);renderAll();}catch(e){alert('Archivo no válido')}};r.readAsText(f);}
+$('pname').addEventListener('input',e=>{S.name=e.target.value;save();});
+if(typeof module!=='undefined')module.exports={calcLocal,wRatio};
+else renderAll();
+</script>
+</body>
+</html>
